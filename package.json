@@ -12,7 +12,10 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck:web && pnpm typecheck:server"
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:server": "vitest run apps/server",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck:web && pnpm typecheck:server && pnpm test"
   },
   "engines": {
     "node": "^22.13.0 || >=24"
@@ -43,6 +46,7 @@
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-vue": "10.12.0",
     "prettier": "3.9.10",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "^5.1.2"
   }
 }
