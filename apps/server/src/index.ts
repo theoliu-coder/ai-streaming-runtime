@@ -1,11 +1,15 @@
+import { once } from 'node:events';
 import express, { type ErrorRequestHandler } from 'express';
 import z from 'zod';
 import OpenAI from 'openai';
 import { createDeepSeekClient, DEEPSEEK_MODEL } from './deepseek.js';
 
+import { encodeSSE } from './sse.js';
+
 const app = express();
 
 const PORT = 3000;
+const STREAM_TIMEOUT_MS = 120_000;
 
 const chatRequestSchema = z.strictObject({
   prompt: z.string().trim().min(1).max(4000),
@@ -142,6 +146,172 @@ app.post('/api/chat', async (req, res) => {
     });
 
     return;
+  }
+});
+
+app.post('/api/chat/stream', async (req, res) => {
+  const result = chatRequestSchema.safeParse(req.body);
+
+  if (!result.success) {
+    res.status(400).json({
+      error: {
+        code: 'INVALID_REQUEST',
+        message: 'A non-empty prompt of at most 4000 characters is required.',
+      },
+    });
+
+    return;
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let clientDisconnected = false;
+
+  const canRespond = () => !clientDisconnected && !res.destroyed && !res.writableEnded;
+  const onClose = () => {
+    if (!res.writableEnded) {
+      clientDisconnected = true;
+      controller.abort();
+    }
+  };
+
+  res.once('close', onClose);
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, STREAM_TIMEOUT_MS);
+
+  // 响应头发送后，使用 SSE 事件报告错误。
+  function sendError(status: number, code: string, message: string): void {
+    if (!canRespond()) return;
+    const error = { code, message };
+    if (res.headersSent) {
+      res.end(encodeSSE({ event: 'error', data: { error } }));
+    } else {
+      res.status(status).json({ error });
+    }
+  }
+
+  try {
+    if (!canRespond()) return;
+
+    const stream = await createDeepSeekClient().chat.completions.create(
+      {
+        model: DEEPSEEK_MODEL,
+        messages: [{ role: 'user', content: result.data.prompt }],
+        stream: true,
+        stream_options: { include_usage: true },
+      },
+      { signal: controller.signal },
+    );
+
+    if (controller.signal.aborted || !canRespond()) {
+      stream.controller.abort();
+      if (timedOut) sendError(504, 'UPSTREAM_TIMEOUT', 'The model request timed out.');
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    let finishReason: string | null = null;
+    let hasText = false;
+    let model = DEEPSEEK_MODEL;
+    let usage: {
+      promptTokens: number | null;
+      completionTokens: number | null;
+      totalTokens: number | null;
+    } = { promptTokens: null, completionTokens: null, totalTokens: null };
+
+    for await (const chunk of stream) {
+      if (controller.signal.aborted || !canRespond()) break;
+
+      if (!chunk || !Array.isArray(chunk.choices)) {
+        sendError(502, 'INVALID_MODEL_RESPONSE', 'The model service returned an invalid response.');
+        return;
+      }
+
+      if (typeof chunk.model === 'string' && chunk.model.length > 0) model = chunk.model;
+      if (chunk.usage) {
+        usage = {
+          promptTokens: normalizeTokenCount(chunk.usage.prompt_tokens),
+          completionTokens: normalizeTokenCount(chunk.usage.completion_tokens),
+          totalTokens: normalizeTokenCount(chunk.usage.total_tokens),
+        };
+      }
+
+      const choice = chunk.choices[0];
+      const reason = choice?.finish_reason;
+      const text = choice?.delta?.content;
+      if (
+        (chunk.choices.length > 0 &&
+          (!choice?.delta || typeof choice.delta !== 'object' || Array.isArray(choice.delta))) ||
+        (reason !== null && reason !== undefined && typeof reason !== 'string') ||
+        (text !== null && text !== undefined && typeof text !== 'string')
+      ) {
+        sendError(502, 'INVALID_MODEL_RESPONSE', 'The model service returned an invalid response.');
+        return;
+      }
+
+      if (typeof reason === 'string') finishReason = reason;
+      if (typeof text !== 'string' || text.length === 0) continue;
+
+      // 仅用 trim 判断是否存在有效正文，写入时保留增量原文。
+      if (text.trim().length > 0) hasText = true;
+      if (!res.write(encodeSSE({ event: 'delta', data: { text } }))) {
+        await once(res, 'drain', { signal: controller.signal });
+      }
+    }
+
+    // 等待迭代结束后再判断结果，以便收集尾部用量。
+    if (!canRespond()) return;
+    if (timedOut) {
+      sendError(504, 'UPSTREAM_TIMEOUT', 'The model request timed out.');
+      return;
+    }
+    if (stream.controller.signal.aborted || finishReason === null) {
+      sendError(502, 'UPSTREAM_STREAM_INTERRUPTED', 'The upstream stream ended unexpectedly.');
+      return;
+    }
+    if (finishReason === 'length') {
+      sendError(502, 'MODEL_RESPONSE_TRUNCATED', 'The model response was truncated.');
+      return;
+    }
+    if (finishReason !== 'stop') {
+      sendError(502, 'MODEL_RESPONSE_INCOMPLETE', 'The model response did not complete normally.');
+      return;
+    }
+    if (!hasText) {
+      sendError(502, 'EMPTY_MODEL_RESPONSE', 'The model did not return a valid text response.');
+      return;
+    }
+
+    res.end(encodeSSE({ event: 'done', data: { finishReason: 'stop', model, usage } }));
+  } catch (error: unknown) {
+    if (!canRespond()) return;
+
+    if (timedOut || error instanceof OpenAI.APIConnectionTimeoutError) {
+      sendError(504, 'UPSTREAM_TIMEOUT', 'The model request timed out.');
+    } else if (error instanceof OpenAI.APIConnectionError) {
+      sendError(502, 'UPSTREAM_CONNECTION_ERROR', 'The model service could not be reached.');
+    } else if (error instanceof SyntaxError && res.headersSent) {
+      sendError(502, 'INVALID_MODEL_RESPONSE', 'The model service returned an invalid response.');
+    } else if (error instanceof OpenAI.APIError) {
+      if (error.status === 429) {
+        sendError(429, 'UPSTREAM_RATE_LIMITED', 'The model service is rate limited.');
+      } else {
+        sendError(502, 'UPSTREAM_ERROR', 'The upstream model request failed.');
+      }
+    } else {
+      sendError(500, 'INTERNAL_ERROR', 'An internal server error occurred.');
+    }
+  } finally {
+    clearTimeout(timeoutId);
+    res.off('close', onClose);
+    controller.abort();
   }
 });
 
