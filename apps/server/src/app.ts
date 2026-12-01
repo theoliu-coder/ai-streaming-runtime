@@ -174,6 +174,7 @@ export function createApp({
     const controller = new AbortController();
     let timedOut = false;
     let clientDisconnected = false;
+    let readingUpstreamStream = false;
 
     const canRespond = () => !clientDisconnected && !res.destroyed && !res.writableEnded;
     const onClose = () => {
@@ -234,6 +235,7 @@ export function createApp({
         totalTokens: number | null;
       } = { promptTokens: null, completionTokens: null, totalTokens: null };
 
+      readingUpstreamStream = true;
       for await (const chunk of stream) {
         if (controller.signal.aborted || !canRespond()) break;
 
@@ -282,6 +284,8 @@ export function createApp({
         }
       }
 
+      readingUpstreamStream = false;
+
       // 等待迭代结束后再判断结果，以便收集尾部用量。
       if (!canRespond()) return;
       if (timedOut) {
@@ -325,6 +329,16 @@ export function createApp({
         } else {
           sendError(502, 'UPSTREAM_ERROR', 'The upstream model request failed.');
         }
+      } else if (
+        readingUpstreamStream &&
+        error instanceof TypeError &&
+        error.message === 'terminated' &&
+        error.cause instanceof Error &&
+        'code' in error.cause &&
+        error.cause.code === 'UND_ERR_SOCKET'
+      ) {
+        // SDK 读取响应体时会透传 Node fetch 的 socket 中断错误。
+        sendError(502, 'UPSTREAM_STREAM_INTERRUPTED', 'The upstream stream ended unexpectedly.');
       } else {
         sendError(500, 'INTERNAL_ERROR', 'An internal server error occurred.');
       }
