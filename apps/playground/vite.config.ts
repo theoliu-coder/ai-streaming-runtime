@@ -9,7 +9,6 @@ import Components from 'unplugin-vue-components/vite';
 
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [
     vue(),
@@ -31,6 +30,7 @@ export default defineConfig({
     },
   },
   server: {
+    // 开发时由 Vite 转发同源 API 请求，前端可直接使用相对路径。
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:3000',

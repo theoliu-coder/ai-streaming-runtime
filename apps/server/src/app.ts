@@ -184,6 +184,7 @@ export function createApp({
       }
     };
 
+    // 在请求上游前注册监听，覆盖等待响应头期间的客户端断开。
     res.once('close', onClose);
     const timeoutId = setTimeout(() => {
       timedOut = true;
@@ -279,6 +280,7 @@ export function createApp({
 
         // 仅用 trim 判断是否存在有效正文，写入时保留增量原文。
         if (text.trim().length > 0) hasText = true;
+        // 等待下游缓冲区排空，断开或超时时中止等待。
         if (!res.write(encodeSSE({ event: 'delta', data: { text } }))) {
           await once(res, 'drain', { signal: controller.signal });
         }
