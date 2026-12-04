@@ -1,4 +1,4 @@
-interface TokenUsage {
+export interface TokenUsage {
   promptTokens: number | null;
   completionTokens: number | null;
   totalTokens: number | null;
