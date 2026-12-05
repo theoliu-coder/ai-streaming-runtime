@@ -50,7 +50,6 @@ export async function* streamChat(
   signal?.addEventListener('abort', onAbort, { once: true });
 
   const decoder = new TextDecoder('utf-8');
-  let reachedEOF = false;
 
   try {
     for (;;) {
@@ -59,7 +58,6 @@ export async function* streamChat(
       signal?.throwIfAborted();
 
       if (done) {
-        reachedEOF = true;
         releaseReader(false);
         const tail = decoder.decode();
         if (tail.length > 0) yield tail;
@@ -71,7 +69,6 @@ export async function* streamChat(
       if (text.length > 0) yield text;
     }
   } finally {
-    // 保留原本的读取错误，避免被清理失败覆盖。
-    releaseReader(!reachedEOF);
+    releaseReader(true);
   }
 }
