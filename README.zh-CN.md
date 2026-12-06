@@ -4,7 +4,7 @@
 
 这是一个面向前端 AI 应用的 TypeScript Monorepo，目标是构建可复用的流式运行时与可观测性 SDK，帮助开发者以统一的方式消费模型响应、管理请求生命周期、高效更新界面，并定位延迟和异常。
 
-**当前状态。** Express 服务通过 DeepSeek 提供单轮 JSON 和服务器发送事件（SSE）接口，服务端流式传输已完成工程验收。Vue Playground 当前演示非流式对话。客户端运行时、Vue 流式集成及 SDK 仍在规划中。
+**当前状态。** Vue Playground 通过 Express SSE 接口接收 DeepSeek 的单轮流式回复，支持增量展示、停止生成，以及完成后显示模型和 Token 用量。可复用的运行时及 SDK 仍在规划中。
 
 ## 快速开始
 
@@ -39,13 +39,14 @@ pnpm dev:web
 
 打开 Vite 输出的地址，通常为 `http://localhost:5173`。开发期间，Vite 将 `/api` 请求转发给 Express。
 
+在 Playground 中发送 Prompt 即可观察回复逐步显示。停止生成会保留已收到的文本，并允许再次发送。
+
 ## API
 
-| 接口                    | 行为                                                                       |
-| ----------------------- | -------------------------------------------------------------------------- |
-| `GET /api/health`       | 服务运行时返回 HTTP 200。此检查不访问 DeepSeek。                           |
-| `POST /api/chat`        | 接收 `{"prompt":"..."}`，返回包含模型和 Token 用量信息的一次性 JSON 回复。 |
-| `POST /api/chat/stream` | 接收相同的 Prompt 对象，以 SSE 事件传输回复。                              |
+| 接口                    | 行为                                                                |
+| ----------------------- | ------------------------------------------------------------------- |
+| `GET /api/health`       | 服务运行时返回 HTTP 200。此检查不访问 DeepSeek。                    |
+| `POST /api/chat/stream` | 接收仅包含 `{"prompt":"..."}` 的 JSON 请求体，以 SSE 事件传输回复。 |
 
 直接请求 Express 的流式接口：
 
@@ -63,7 +64,9 @@ curl -N --fail-with-body http://127.0.0.1:3000/api/chat/stream \
 | ----------------- | --------------------------------------------- |
 | `apps/server`     | Express API、DeepSeek 集成和后端测试。        |
 | `apps/playground` | 基于 Vue 3、Vite 和 Element Plus 的开发界面。 |
-| `docs`            | 协议文档。                                    |
+| `docs`            | 流式协议和客户端传输文档。                    |
+
+DeepSeek 将响应流发送给 Express，Express 通过 Vite 开发代理向浏览器转发 SSE。在 `apps/playground/src/streaming` 中，`stream-chat.ts` 负责请求和字节解码，`sse-parser.ts` 组装事件帧，`chat-events.ts` 校验载荷。`chat-transport.ts` 管理请求和流的终止，`App.vue` 展示事件结果。详见[客户端传输文档（英文）](./docs/streaming-transport.md)。
 
 ## 开发与测试
 
@@ -75,12 +78,12 @@ pnpm test         # 运行自动化测试套件
 pnpm test:server  # 运行服务端测试
 ```
 
-自动化测试覆盖 SSE 编码和流式 API 行为。集成测试使用本地模拟上游，需要绑定本机临时端口的权限，无需真实 DeepSeek API Key。
+自动化测试覆盖 SSE 编码与解析、流式 API 和客户端传输生命周期。HTTP 集成测试使用本地模拟上游，需要绑定本机临时端口的权限，无需真实 DeepSeek API Key。
 
 ## 后续计划
 
-- **可靠性。** 实现客户端流式传输、增量 SSE 解析、统一事件模型和运行时状态管理，用于管理请求生命周期并隔离并发请求。
-- **性能。** 在 Vue Playground 中通过批量更新和渲染调度展示增量输出。
+- **下一步。** 基于已校验的聊天事件和传输生命周期，构建可复用的运行时状态与会话管理。
+- **性能。** 为高频增量输出批量更新并调度界面渲染。
 - **可观测性。** 采集首字节时间（TTFB）、首 Token 时间（TTFT）及请求生命周期指标，并通过追踪定位延迟和异常。
 
 ## 许可证

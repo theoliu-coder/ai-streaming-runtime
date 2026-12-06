@@ -4,7 +4,7 @@
 
 A TypeScript monorepo building a reusable streaming runtime and observability SDK for frontend AI applications. The goal is to give developers a consistent way to consume model responses, manage request lifecycles, update interfaces efficiently, and diagnose latency and failures.
 
-**Current status.** The Express server exposes single-turn JSON and Server-Sent Events (SSE) endpoints backed by DeepSeek. The server-side streaming transport has passed engineering acceptance. The Vue Playground demonstrates the non-streaming chat flow. The client runtime, streaming Vue integration, and SDK remain planned.
+**Current status.** The Vue Playground streams single-turn DeepSeek replies through the Express SSE endpoint. It shows text as it arrives, supports stopping generation, and displays the model and token usage on completion. The reusable runtime and SDK remain planned.
 
 ## Quick Start
 
@@ -39,13 +39,14 @@ pnpm dev:web
 
 Open the URL printed by Vite, usually `http://localhost:5173`. Vite forwards `/api` requests to Express during development.
 
+Enter a prompt in the Playground to watch the reply stream in. Stop generation to keep the text received so far and send another request.
+
 ## API
 
-| Endpoint                | Behavior                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `GET /api/health`       | Returns HTTP 200 when the server is running. This check does not contact DeepSeek.            |
-| `POST /api/chat`        | Accepts `{"prompt":"..."}` and returns one JSON reply with model and token usage information. |
-| `POST /api/chat/stream` | Accepts the same prompt object and streams SSE events.                                        |
+| Endpoint                | Behavior                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `GET /api/health`       | Returns HTTP 200 when the server is running. This check does not contact DeepSeek. |
+| `POST /api/chat/stream` | Accepts a JSON body containing only `{"prompt":"..."}` and streams SSE events.     |
 
 To try streaming directly against Express:
 
@@ -59,11 +60,13 @@ A successful stream emits one or more `delta` events followed by one `done` even
 
 ## Repository Layout
 
-| Path              | Responsibility                                        |
-| ----------------- | ----------------------------------------------------- |
-| `apps/server`     | Express API, DeepSeek integration, and backend tests. |
-| `apps/playground` | Vue 3, Vite, and Element Plus development UI.         |
-| `docs`            | Protocol documentation.                               |
+| Path              | Responsibility                                         |
+| ----------------- | ------------------------------------------------------ |
+| `apps/server`     | Express API, DeepSeek integration, and backend tests.  |
+| `apps/playground` | Vue 3, Vite, and Element Plus development UI.          |
+| `docs`            | Streaming protocol and client transport documentation. |
+
+DeepSeek streams to Express, which relays SSE through the Vite development proxy. In `apps/playground/src/streaming`, `stream-chat.ts` fetches and decodes bytes, `sse-parser.ts` assembles frames, and `chat-events.ts` validates their payloads. `chat-transport.ts` manages request and stream termination. `App.vue` renders the resulting events. See the [client transport guide](./docs/streaming-transport.md).
 
 ## Development
 
@@ -75,12 +78,12 @@ pnpm test         # Run the automated test suite
 pnpm test:server  # Run the server tests
 ```
 
-The automated tests cover SSE encoding and streaming API behavior. Integration tests use a local mock upstream, require permission to bind temporary loopback ports, and run without a real DeepSeek API key.
+The automated tests cover SSE encoding and parsing, the streaming API, and the client transport lifecycle. HTTP integration tests use a local mock upstream, require permission to bind temporary loopback ports, and run without a real DeepSeek API key.
 
 ## Planned Work
 
-- **Reliability.** Add client-side streaming transport, incremental SSE parsing, a common event model, and runtime state management for request lifecycles and concurrent request isolation.
-- **Performance.** Batch updates and schedule rendering for incremental output in the Vue Playground.
+- **Next.** Build reusable runtime state and session management on top of the validated chat events and transport lifecycle.
+- **Performance.** Batch and schedule UI updates for high-frequency deltas.
 - **Observability.** Collect time to first byte (TTFB), time to first token (TTFT), and request lifecycle metrics. Add tracing to diagnose latency and failures.
 
 ## License
