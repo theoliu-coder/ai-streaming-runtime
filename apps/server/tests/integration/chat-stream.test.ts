@@ -48,9 +48,10 @@ function chunk(
   response: ServerResponse,
   content: string | null,
   finishReason: string | null = null,
+  model = fixtureModel,
 ) {
   const data = {
-    model: fixtureModel,
+    model,
     choices: [{ delta: { content }, finish_reason: finishReason }],
   };
   response.write(`data: ${JSON.stringify(data)}\n\n`);
@@ -149,6 +150,33 @@ test('preserves ordered text and emits one done event with separate usage', asyn
           stream_options: { include_usage: true },
         },
       });
+    },
+  );
+});
+
+test('keeps the last valid model name when the final upstream chunk has a blank name', async () => {
+  const model = ' mock-model ';
+  await withServer(
+    (_request, response) => {
+      startStream(response);
+      chunk(response, 'Hello', null, model);
+      chunk(response, null, 'stop', ' \t ');
+      response.end('data: [DONE]\n\n');
+    },
+    async (url) => {
+      const response = await post(url);
+      expectSSE(response);
+      expect(readEvents(await response.text())).toEqual([
+        { event: 'delta', data: { text: 'Hello' } },
+        {
+          event: 'done',
+          data: {
+            finishReason: 'stop',
+            model,
+            usage: { promptTokens: null, completionTokens: null, totalTokens: null },
+          },
+        },
+      ]);
     },
   );
 });

@@ -95,7 +95,7 @@ test.each([
   { frame: 'event: delta\ndata: {\n\n', code: 'INVALID_EVENT_JSON' },
   { frame: 'event: delta\ndata: {"text":9}\n\n', code: 'INVALID_EVENT_PAYLOAD' },
   {
-    frame: 'event: done\ndata: {"finishReason":"length","model":"mock","usage":{}}\n\n',
+    frame: `event: done\ndata: ${JSON.stringify({ ...doneData, finishReason: 'length' })}\n\n`,
     code: 'INVALID_EVENT_PAYLOAD',
   },
   {

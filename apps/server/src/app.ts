@@ -129,7 +129,7 @@ export function createApp({
           return;
         }
 
-        if (typeof chunk.model === 'string' && chunk.model.length > 0) model = chunk.model;
+        if (typeof chunk.model === 'string' && chunk.model.trim().length > 0) model = chunk.model;
         if (chunk.usage) {
           usage = {
             promptTokens: normalizeTokenCount(chunk.usage.prompt_tokens),
