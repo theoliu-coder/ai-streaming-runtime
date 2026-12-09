@@ -319,18 +319,106 @@ test('disposes active work and subscriptions without affecting another session',
   expect(other.getState().messages[1]).toMatchObject({ status: 'completed' });
 });
 
-test('closes an iterator without pulling when a custom transport factory cancels synchronously', async () => {
-  const next = vi.fn(async () => ({ done: true as const, value: undefined }));
-  const close = vi.fn(async () => ({ done: true as const, value: undefined }));
-  const session = createSession('chat', (_context, { signal }) => {
-    session.cancel();
-    expect(signal.aborted).toBe(true);
-    return { [Symbol.asyncIterator]: () => ({ next, return: close }) };
-  });
+test.each(['close', 'missing return', 'throw', 'reject'] as const)(
+  'skips the first pull after synchronous factory cancellation with %s',
+  async (mode) => {
+    const next = vi.fn(async () => ({ done: true as const, value: undefined }));
+    const close = vi.fn(() => {
+      const error = new Error('Iterator close failed.');
+      if (mode === 'throw') throw error;
+      if (mode === 'reject') return Promise.reject(error);
+      return Promise.resolve({ done: true as const, value: undefined });
+    });
+    let aborted = false;
+    const session = createSession('chat', (_context, { signal }) => {
+      session.cancel();
+      aborted = signal.aborted;
+      return {
+        [Symbol.asyncIterator]: () =>
+          mode === 'missing return' ? { next } : { next, return: close },
+      };
+    });
 
-  await session.send('First');
+    await session.send('First');
 
-  expect(next).not.toHaveBeenCalled();
-  expect(close).toHaveBeenCalledOnce();
-  expect(session.getState().messages[1]).toMatchObject({ status: 'cancelled' });
-});
+    expect(next).not.toHaveBeenCalled();
+    expect(aborted).toBe(true);
+    expect(close).toHaveBeenCalledTimes(mode === 'missing return' ? 0 : 1);
+    expect(session.getState().messages[1]).toMatchObject({ status: 'cancelled' });
+  },
+);
+
+test.each(['cancel', 'dispose'] as const)(
+  'isolates a delayed iterator close rejection after %s while completion is pending',
+  async (action) => {
+    const closing = gate();
+    const releaseClose = gate();
+    const releaseReplacement = gate();
+    const transport = vi.fn<RuntimeTransport>(async function* (context) {
+      if (context.at(-1)?.content === 'Replacement') {
+        await releaseReplacement.wait;
+        yield done;
+        return;
+      }
+
+      try {
+        yield delta;
+        yield done;
+      } finally {
+        closing.open();
+        await releaseClose.wait;
+        throw new Error('Old iterator close failed.');
+      }
+    });
+    const session = createSession('chat', transport);
+    const laterSubscriber = vi.fn();
+    let replacement: Promise<void> | undefined;
+    if (action === 'cancel') {
+      session.subscribe(({ messages }) => {
+        const original = messages[1];
+        if (
+          messages.length === 2 &&
+          original?.role === 'assistant' &&
+          original.status === 'cancelled'
+        ) {
+          replacement = session.send('Replacement');
+        }
+      });
+    }
+    session.subscribe(laterSubscriber);
+
+    const original = session.send('First');
+    await closing.wait;
+    expect(session.getState().messages[1]).toMatchObject({ status: 'streaming' });
+    session[action]();
+    const current = session.getState();
+    const notificationCount = laterSubscriber.mock.calls.length;
+
+    expect(current.messages[1]).toMatchObject({ status: 'cancelled', text: delta.data.text });
+    expect(transport.mock.calls[0]?.[1].signal.aborted).toBe(true);
+    if (action === 'cancel') {
+      expect(current.messages[3]).toMatchObject({ status: 'connecting', requestId: 'chat:2' });
+      expect(laterSubscriber.mock.lastCall?.[0]).toBe(current);
+      expect(
+        laterSubscriber.mock.calls.map(([snapshot]) => snapshot.messages.at(-1).status),
+      ).toEqual(['connecting', 'streaming', 'connecting']);
+    } else {
+      expect(notificationCount).toBe(2);
+    }
+
+    releaseClose.open();
+    await original;
+    expect(session.getState()).toBe(current);
+    expect(laterSubscriber).toHaveBeenCalledTimes(notificationCount);
+
+    if (action === 'cancel') {
+      releaseReplacement.open();
+      await replacement;
+      expect(session.getState().messages[1]).toBe(current.messages[1]);
+      expect(session.getState().messages[3]).toMatchObject({
+        status: 'completed',
+        requestId: 'chat:2',
+      });
+    }
+  },
+);

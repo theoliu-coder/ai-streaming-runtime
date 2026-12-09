@@ -43,3 +43,13 @@ Notifications are synchronous and follow registration order. Duplicate registrat
 Runtime owns the controller and logical task identity. The injected transport owns its network resources and should acquire them lazily, check for an aborted signal before starting work, and release its resources on read failure and cancellation. A rejected `next()` does not trigger an automatic iterator `return()`. A transport that ignores the signal can leave an old `start()` pending even though it can no longer update state.
 
 If a custom transport factory or iterator creation synchronously cancels the task, Runtime skips the first `next()` and invokes the iterator's `return()` when provided. Once a read has started, interruption still depends on the transport's cancellation support.
+
+Runtime awaits that close attempt. A synchronous throw or rejection from closing a stale iterator cannot replace the current task's state. A missing `return()` leaves cleanup to the transport, and a close that never settles can keep the old `start()` or Session `send()` pending.
+
+## Session request identity
+
+Each `createSession(id, transport)` owns one Runtime. A send validates the input and builds context before committing the message pair. For each accepted turn, the Session derives a request ID from its ID and a local sequence number, then derives message IDs from the request ID and role. The first snapshot is delivered after Runtime establishes task identity and before transport consumption begins. The Session releases its active request association before terminal notifications. Runtime filters stale work by controller identity, while the Session projects each current snapshot onto its associated assistant message.
+
+Session IDs are caller-supplied. Separate instances remain isolated even with the same ID, but their derived IDs can repeat. A Session Manager must enforce unique IDs for the instances it tracks, own their disposal, and invalidate old references or pending work before reusing an ID. A recreated Session starts its sequence over, so avoid reuse wherever consumers retain old snapshots or treat derived IDs as durable keys.
+
+Pre-start input or context errors reject `send()` without committing a turn. Once accepted, the result is reported in the assistant snapshot. Duplicate sends and sends after disposal resolve without starting work. Disposal cancels the active reply without notifying Session subscribers and leaves the final snapshot available through `getState()`.
