@@ -35,7 +35,13 @@ export function createRuntime(transport: RuntimeTransport) {
 
     let completion: Extract<RuntimeEvent, { event: 'done' }> | undefined;
     try {
-      for await (const event of transport(messages, { signal: task.signal })) {
+      const iterator = transport(messages, { signal: task.signal })[Symbol.asyncIterator]();
+      // 自定义传输可能在创建迭代器时同步取消，失效任务无需发起读取。
+      if (active !== task) {
+        await iterator.return?.();
+        return;
+      }
+      for await (const event of { [Symbol.asyncIterator]: () => iterator }) {
         if (active !== task) return;
         if (event.event === 'done') {
           completion = event;

@@ -1,8 +1,7 @@
 import type { RuntimeState } from './runtime-types.js';
 
-type StateSubscriber = (state: RuntimeState) => void;
-
-export function createRuntimeSubscriptions() {
+export function createRuntimeSubscriptions<State = RuntimeState>() {
+  type StateSubscriber = (state: State) => void;
   // 取消函数也标识本次注册，避免旧句柄影响同一函数的新注册。
   const subscribers = new Map<StateSubscriber, () => void>();
 
@@ -17,7 +16,7 @@ export function createRuntimeSubscriptions() {
     return unsubscribe;
   }
 
-  function notify(state: RuntimeState, isCurrent?: () => boolean): void {
+  function notify(state: State, isCurrent?: () => boolean): void {
     // 以本轮开始时的注册为准，跳过中途取消的注册。
     for (const [subscriber, registration] of [...subscribers]) {
       if (isCurrent && !isCurrent()) break;

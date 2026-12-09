@@ -42,4 +42,4 @@ Notifications are synchronous and follow registration order. Duplicate registrat
 
 Runtime owns the controller and logical task identity. The injected transport owns its network resources and should acquire them lazily, check for an aborted signal before starting work, and release its resources on read failure and cancellation. A rejected `next()` does not trigger an automatic iterator `return()`. A transport that ignores the signal can leave an old `start()` pending even though it can no longer update state.
 
-A custom transport factory that synchronously cancels its own task can still receive one stale `next()` call. Clarifying or hardening this reentrancy contract remains a prerequisite for publishing a public transport API.
+If a custom transport factory or iterator creation synchronously cancels the task, Runtime skips the first `next()` and invokes the iterator's `return()` when provided. Once a read has started, interruption still depends on the transport's cancellation support.
