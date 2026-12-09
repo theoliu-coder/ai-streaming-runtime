@@ -1,24 +1,41 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { ElMessage } from 'element-plus';
 
-import {
-  ChatTransportError,
-  streamChatEvents,
-  type ChatTransportEvent,
-} from './streaming/chat-transport.js';
+import { createRuntime } from './runtime/runtime.js';
+import { ChatTransportError, streamChatEvents } from './streaming/chat-transport.js';
 
 const MAX_PROMPT_LENGTH = 4000;
 
 const prompt = ref('');
 const submittedPrompt = ref('');
-const reply = ref('');
-const errorMessage = ref('');
-const isLoading = ref(false);
-const completion = ref<Extract<ChatTransportEvent, { event: 'done' }>['data'] | null>(null);
+const runtime = createRuntime(streamChatEvents);
+const state = shallowRef(runtime.getState());
 
-let activeController: AbortController | null = null;
-let isUnmounted = false;
+const isLoading = computed(
+  () => state.value.status === 'connecting' || state.value.status === 'streaming',
+);
+const reply = computed(() => state.value.text);
+const completion = computed(() => state.value.completion);
+const errorMessage = computed(() => {
+  const error = state.value.error;
+  if (!error) return '';
+
+  if (error instanceof ChatTransportError) {
+    if (error.kind === 'cancelled') return '';
+    if (error.kind === 'timeout' || error.code === 'UPSTREAM_TIMEOUT') {
+      return 'The request timed out. Please try again later.';
+    }
+    return error.message;
+  }
+
+  return 'The request failed. Please try again later.';
+});
+
+runtime.subscribe((next) => {
+  state.value = next;
+  if (next.status === 'completed') ElMessage.success('已收到模型回复');
+});
 
 // 与后端保持一致，使用去除首尾空白后的长度校验。
 const promptLength = computed(() => prompt.value.trim().length);
@@ -33,64 +50,16 @@ const canSend = computed(
   () => !isLoading.value && promptLength.value > 0 && promptLength.value <= MAX_PROMPT_LENGTH,
 );
 
-async function handleSend(): Promise<void> {
-  if (isUnmounted || activeController || !canSend.value) return;
+function handleSend(): void {
+  if (!canSend.value) return;
 
   const requestPrompt = prompt.value.trim();
-  const controller = new AbortController();
-  activeController = controller;
   submittedPrompt.value = requestPrompt;
-  reply.value = '';
-  errorMessage.value = '';
-  completion.value = null;
-  isLoading.value = true;
-
-  // 停止后可以立即重发，旧请求的事件和清理都不得覆盖新请求。
-  const isCurrent = () => !isUnmounted && activeController === controller;
-
-  try {
-    for await (const event of streamChatEvents(requestPrompt, { signal: controller.signal })) {
-      if (!isCurrent()) return;
-
-      if (event.event === 'delta') {
-        reply.value += event.data.text;
-      } else {
-        completion.value = event.data;
-        ElMessage.success('已收到模型回复');
-        break;
-      }
-    }
-  } catch (error: unknown) {
-    if (!isCurrent()) return;
-
-    if (error instanceof ChatTransportError) {
-      if (error.kind === 'cancelled') return;
-      errorMessage.value =
-        error.kind === 'timeout' || error.code === 'UPSTREAM_TIMEOUT'
-          ? 'The request timed out. Please try again later.'
-          : error.message;
-    } else {
-      errorMessage.value = 'The request failed. Please try again later.';
-    }
-  } finally {
-    if (isCurrent()) {
-      activeController = null;
-      isLoading.value = false;
-    }
-  }
-}
-
-function stopGeneration(): void {
-  const controller = activeController;
-  // 先解除当前请求的身份，再触发取消。
-  activeController = null;
-  isLoading.value = false;
-  controller?.abort();
+  void runtime.start(requestPrompt);
 }
 
 onBeforeUnmount(() => {
-  isUnmounted = true;
-  stopGeneration();
+  runtime.dispose();
 });
 </script>
 
@@ -123,7 +92,7 @@ onBeforeUnmount(() => {
         <el-button native-type="submit" type="primary" :loading="isLoading" :disabled="!canSend">
           {{ isLoading ? '生成中...' : '发送' }}
         </el-button>
-        <el-button v-if="isLoading" native-type="button" @click="stopGeneration">
+        <el-button v-if="isLoading" native-type="button" @click="runtime.cancel()">
           停止生成
         </el-button>
       </el-form>
