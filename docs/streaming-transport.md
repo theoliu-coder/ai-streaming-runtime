@@ -2,13 +2,14 @@
 
 The Playground sends `POST /api/chat/stream` through the Vite development proxy. Express calls DeepSeek and relays SSE. For wire format, server error codes and server timeouts, see the [streaming protocol](./streaming-protocol.md).
 
-| Module              | Responsibility                                                                                                        |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `stream-chat.ts`    | Sends the request, checks the HTTP response and SSE media type, then decodes response bytes incrementally as UTF-8.   |
-| `sse-parser.ts`     | Assembles SSE frames from decoded text and leaves event data as strings. Each stream uses a fresh parser.             |
-| `chat-events.ts`    | Parses JSON and validates the shape of `delta`, `done`, and `error` events.                                           |
-| `chat-transport.ts` | Coordinates the request deadline, cancellation, errors, and stream termination.                                       |
-| `App.vue`           | Appends deltas as plain text, displays model and usage on completion, and owns the Stop action and component cleanup. |
+| Module              | Responsibility                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `stream-chat.ts`    | Sends the request, checks the HTTP response and SSE media type, then decodes response bytes incrementally as UTF-8. |
+| `sse-parser.ts`     | Assembles SSE frames from decoded text and leaves event data as strings. Each stream uses a fresh parser.           |
+| `chat-events.ts`    | Parses JSON and validates the shape of `delta`, `done`, and `error` events.                                         |
+| `chat-transport.ts` | Coordinates the request deadline, cancellation, errors, and stream termination.                                     |
+
+The [Runtime Core](./runtime-core.md) consumes validated events and publishes snapshots. The Playground renders those snapshots and delegates Start, Stop, and unmount cleanup to the Runtime.
 
 ## Public interface
 
@@ -25,7 +26,7 @@ Consume the generator with `for await...of`. It yields `delta` events in arrival
 
 An invalid `timeoutMs` throws a `RangeError` when iteration starts. This option validation error sits outside the `ChatTransportError` categories below. The value must be an integer from 1 to 2,147,483,647 milliseconds.
 
-The client deadline defaults to 130 seconds and includes waiting for response headers and body chunks. Supply an external `AbortSignal` for cancellation. The Playground gives each request its own controller, cancels on Stop or unmount, and uses controller identity to prevent stale updates. Stopping or failing keeps any text already rendered.
+The client deadline defaults to 130 seconds and includes waiting for response headers and body chunks. Supply an external `AbortSignal` for cancellation. The Runtime supplies a task-specific signal when used from the Playground.
 
 The reader is cancelled on early exit and its lock is released. The transport also clears its timer, detaches the external abort listener, and finishes the parser. Abort and timeout release active resources even while iteration is paused at a yield. An iterator abandoned without an explicit return or abort is bounded by the request deadline.
 
@@ -42,4 +43,4 @@ An upstream timeout reported by the server stays an HTTP or SSE business error. 
 
 ## Limits
 
-The Playground has one active request and keeps no conversation history. Output is plain text and updates on each delta. Automatic retries, reusable runtime state, render scheduling and observability are planned. Complex backpressure and connection teardown remain outside the current tests. The SDK consumes upstream `[DONE]` internally, so the client can verify the application's `done` event but cannot independently verify the upstream sentinel.
+The Playground has one active request and keeps no conversation history. Output is plain text and updates on each delta. Automatic retries, session management, render scheduling, and observability are planned. Complex backpressure and connection teardown remain outside the current tests. The SDK consumes upstream `[DONE]` internally, so the client can verify the application's `done` event but cannot independently verify the upstream sentinel.
