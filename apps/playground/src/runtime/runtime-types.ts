@@ -1,3 +1,4 @@
+import type { ConversationMessage } from '../conversation.js';
 import type { ChatTransportEvent } from '../streaming/chat-transport.js';
 
 export type CompletionData = Extract<ChatTransportEvent, { event: 'done' }>['data'];
@@ -7,7 +8,7 @@ export type RuntimeError = Error;
 
 /** 接收运行时持有的取消信号；传输失败通过迭代抛错。 */
 export type RuntimeTransport = (
-  prompt: string,
+  messages: readonly ConversationMessage[],
   options: { signal: AbortSignal },
 ) => AsyncIterable<ChatTransportEvent>;
 

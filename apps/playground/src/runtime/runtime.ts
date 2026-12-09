@@ -1,3 +1,4 @@
+import type { ConversationMessage } from '../conversation.js';
 import { initialRuntimeState, transitionRuntimeState } from './runtime-fsm.js';
 import { createRuntimeSubscriptions } from './runtime-subscriptions.js';
 import type { RuntimeEvent, RuntimeState, RuntimeTransport } from './runtime-types.js';
@@ -24,7 +25,7 @@ export function createRuntime(transport: RuntimeTransport) {
   }
 
   /** 等待本次消费收尾。任务失败通过状态交付，重复启动或销毁后启动直接返回。 */
-  async function start(prompt: string): Promise<void> {
+  async function start(messages: readonly ConversationMessage[]): Promise<void> {
     if (disposed || active) return;
 
     const task = new AbortController();
@@ -34,7 +35,7 @@ export function createRuntime(transport: RuntimeTransport) {
 
     let completion: Extract<RuntimeEvent, { event: 'done' }> | undefined;
     try {
-      for await (const event of transport(prompt, { signal: task.signal })) {
+      for await (const event of transport(messages, { signal: task.signal })) {
         if (active !== task) return;
         if (event.event === 'done') {
           completion = event;

@@ -1,9 +1,14 @@
 # Chat streaming protocol
 
-Send `POST /api/chat/stream` with `Content-Type: application/json` and a JSON object containing only `prompt`. The server trims the prompt and accepts 1–4,000 UTF-16 code units. The request body limit is 16 KB. Each request sends one user message to the model.
+Send `POST /api/chat/stream` with `Content-Type: application/json` and a JSON object containing only `messages`. Each item must contain only `role` and `content`. The previous `{ "prompt": "..." }` format returns HTTP 400.
+
+- Send 1 to 21 messages in alternating `user`, `assistant` order, starting and ending with `user`. A single user message is valid. Multi-turn requests contain up to 10 complete history turns followed by the new user message.
+- Content must be a non-blank string. Each message is limited to 4,000 UTF-16 code units. User content is trimmed before measuring and forwarding. Assistant content is measured and forwarded as received, including whitespace and line breaks.
+- The combined forwarded content is limited to 12,000 UTF-16 code units. The existing 16 KiB JSON request body limit also applies, including field names and JSON escaping. Non-ASCII content can reach the byte limit first.
+- Schema violations return HTTP 400 `INVALID_REQUEST`. Bodies exceeding the byte limit return HTTP 413 `PAYLOAD_TOO_LARGE`. In both cases the server skips the model call. The endpoint forwards the full validated array without truncating history.
 
 ```bash
-curl -N -i http://127.0.0.1:3000/api/chat/stream -H 'Content-Type: application/json' --data '{"prompt":"Count from one to five."}'
+curl -N -i http://127.0.0.1:3000/api/chat/stream -H 'Content-Type: application/json' --data '{"messages":[{"role":"user","content":"Count from one to five."}]}'
 ```
 
 To exercise the development proxy, use the URL printed by Vite, typically `http://localhost:5173`. Browser clients can use streaming `fetch` with POST.

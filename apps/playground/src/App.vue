@@ -55,7 +55,7 @@ function handleSend(): void {
 
   const requestPrompt = prompt.value.trim();
   submittedPrompt.value = requestPrompt;
-  void runtime.start(requestPrompt);
+  void runtime.start([{ role: 'user', content: requestPrompt }]);
 }
 
 onBeforeUnmount(() => {

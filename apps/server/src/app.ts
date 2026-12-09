@@ -9,7 +9,29 @@ import { encodeSSE, type TokenUsage } from './sse.js';
 const STREAM_TIMEOUT_MS = 120_000;
 
 const chatRequestSchema = z.strictObject({
-  prompt: z.string().trim().min(1).max(4000),
+  messages: z
+    .array(
+      z.discriminatedUnion('role', [
+        z.strictObject({ role: z.literal('user'), content: z.string().trim().min(1).max(4000) }),
+        z.strictObject({
+          role: z.literal('assistant'),
+          content: z
+            .string()
+            .max(4000)
+            .refine((text) => text.trim().length > 0),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(21)
+    .refine(
+      (messages) =>
+        messages.length % 2 === 1 &&
+        messages.every(({ role }, index) => role === (index % 2 === 0 ? 'user' : 'assistant')),
+    )
+    .refine(
+      (messages) => messages.reduce((length, { content }) => length + content.length, 0) <= 12000,
+    ),
 });
 
 /** 将缺失或无效的 Token 计数归一为 null，避免误报为零。 */
@@ -49,7 +71,7 @@ export function createApp({
         res,
         400,
         'INVALID_REQUEST',
-        'A non-empty prompt of at most 4000 characters is required.',
+        'Messages must alternate between user and assistant, start and end with user, and meet the input limits.',
       );
 
       return;
@@ -92,7 +114,7 @@ export function createApp({
       const stream = await createDeepSeekClient(deepSeek).chat.completions.create(
         {
           model: DEEPSEEK_MODEL,
-          messages: [{ role: 'user', content: result.data.prompt }],
+          messages: result.data.messages,
           stream: true,
           stream_options: { include_usage: true },
         },

@@ -26,9 +26,9 @@ Starting clears previous task data. Deltas append text without trimming. Complet
 
 ## In-repository API
 
-Create an instance with `createRuntime(transport)`. The injected transport receives `(prompt, { signal })` and returns an async iterable of typed `delta` and `done` events. Use `createRuntime(streamChatEvents)` for the existing chat endpoint.
+Create an instance with `createRuntime(transport)`. The injected transport receives `(messages: readonly ConversationMessage[], { signal })` and returns an async iterable of typed `delta` and `done` events. Use `createRuntime(streamChatEvents)` for the existing chat endpoint. The Playground submits a single user message. The Runtime forwards the supplied conversation without building or retaining history.
 
-- `start(prompt): Promise<void>` waits for consumption and iterator cleanup. Completion and task failures are reported through state. A fulfilled promise alone does not indicate success. Calls during an active task or after disposal resolve without starting work.
+- `start(messages): Promise<void>` waits for consumption and iterator cleanup. Completion and task failures are reported through state. A fulfilled promise alone does not indicate success. Calls during an active task or after disposal resolve without starting work.
 - `getState()` returns the current snapshot, including after disposal.
 - `subscribe(callback)` returns an idempotent unsubscribe function. Use `getState()` to obtain the initial snapshot.
 - `cancel()` synchronously commits `cancelled`, preserves partial output, and then aborts the old task's signal. A new task may start immediately. With no active task it has no effect.

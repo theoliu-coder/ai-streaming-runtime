@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { streamChatEvents } from './chat-transport.js';
 
+const messages = [{ role: 'user', content: 'Hello' }] as const;
 const delta = 'event: delta\ndata: {"text":" 你好🙂\\n "}\n\n';
 const doneData = {
   finishReason: 'stop',
@@ -42,7 +43,7 @@ test('yields ordered deltas and closes before yielding the first done event', as
     [delta.slice(0, 17), delta.slice(17) + done + done + delta],
     true,
   );
-  const events = streamChatEvents('Hello');
+  const events = streamChatEvents(messages);
   expect(await events.next()).toEqual({
     done: false,
     value: { event: 'delta', data: { text: ' 你好🙂\n ' } },
@@ -55,7 +56,7 @@ test('yields ordered deltas and closes before yielding the first done event', as
     '/api/chat/stream',
     expect.objectContaining({
       method: 'POST',
-      body: '{"prompt":"Hello"}',
+      body: '{"messages":[{"role":"user","content":"Hello"}]}',
     }),
   );
 });
@@ -72,7 +73,7 @@ test('preserves the status and server code from an HTTP JSON error', async () =>
         ),
       ),
   );
-  await expect(streamChatEvents('Hello').next()).rejects.toMatchObject({
+  await expect(streamChatEvents(messages).next()).rejects.toMatchObject({
     kind: 'http',
     status: 429,
     code: 'UPSTREAM_RATE_LIMITED',
@@ -82,7 +83,7 @@ test('preserves the status and server code from an HTTP JSON error', async () =>
 
 test('rejects a non-SSE content type and cancels its body', async () => {
   const { body, cancel } = mockStream([], true, 'text/event-stream-invalid');
-  await expect(streamChatEvents('Hello').next()).rejects.toMatchObject({
+  await expect(streamChatEvents(messages).next()).rejects.toMatchObject({
     kind: 'protocol',
     code: 'INVALID_CONTENT_TYPE',
   });
@@ -109,7 +110,7 @@ test.each([
   },
 ])('rejects invalid event input with $code', async ({ frame, code }) => {
   const { body, cancel } = mockStream([frame], true);
-  await expect(streamChatEvents('Hello').next()).rejects.toMatchObject({ kind: 'protocol', code });
+  await expect(streamChatEvents(messages).next()).rejects.toMatchObject({ kind: 'protocol', code });
   expect(cancel).toHaveBeenCalledOnce();
   expect(body.locked).toBe(false);
 });
@@ -118,7 +119,7 @@ test('throws the SSE business error and never yields trailing events', async () 
   const frame =
     'event: error\ndata: {"error":{"code":"UPSTREAM_TIMEOUT","message":"Model timed out."}}\n\n';
   const { body, cancel } = mockStream([delta + frame + done], true);
-  const events = streamChatEvents('Hello');
+  const events = streamChatEvents(messages);
   expect((await events.next()).value).toMatchObject({ event: 'delta' });
   await expect(events.next()).rejects.toMatchObject({ kind: 'server', code: 'UPSTREAM_TIMEOUT' });
   expect(await events.next()).toEqual({ done: true, value: undefined });
@@ -128,7 +129,7 @@ test('throws the SSE business error and never yields trailing events', async () 
 
 test('reports EOF without a done event as an interrupted stream', async () => {
   const { body } = mockStream([delta]);
-  const events = streamChatEvents('Hello');
+  const events = streamChatEvents(messages);
   expect((await events.next()).value).toMatchObject({ event: 'delta' });
   await expect(events.next()).rejects.toMatchObject({
     kind: 'protocol',
@@ -140,7 +141,7 @@ test('reports EOF without a done event as an interrupted stream', async () => {
 test('cancels a paused generator without waiting for the next pull', async () => {
   const controller = new AbortController();
   const { body, cancel } = mockStream([delta + done], true);
-  const events = streamChatEvents('Hello', { signal: controller.signal });
+  const events = streamChatEvents(messages, { signal: controller.signal });
   expect((await events.next()).value).toMatchObject({ event: 'delta' });
   controller.abort();
   expect(cancel).toHaveBeenCalledOnce();
@@ -162,7 +163,7 @@ test('times out while waiting for response headers', async () => {
         }),
     ),
   );
-  const result = streamChatEvents('Hello', { timeoutMs: 50 }).next();
+  const result = streamChatEvents(messages, { timeoutMs: 50 }).next();
   const assertion = expect(result).rejects.toMatchObject({
     kind: 'timeout',
     code: 'REQUEST_TIMEOUT',
@@ -175,7 +176,7 @@ test('times out while waiting for response headers', async () => {
 test('times out while waiting for another body chunk', async () => {
   vi.useFakeTimers();
   const { body, cancel } = mockStream([delta], true);
-  const events = streamChatEvents('Hello', { timeoutMs: 50 });
+  const events = streamChatEvents(messages, { timeoutMs: 50 });
   await events.next();
   const assertion = expect(events.next()).rejects.toMatchObject({
     kind: 'timeout',
@@ -192,7 +193,7 @@ test('cleans up the reader, timeout and external listener on early break', async
   const controller = new AbortController();
   const removeListener = vi.spyOn(controller.signal, 'removeEventListener');
   const { body, cancel } = mockStream([delta], true);
-  for await (const event of streamChatEvents('Hello', { signal: controller.signal })) {
+  for await (const event of streamChatEvents(messages, { signal: controller.signal })) {
     expect(event.event).toBe('delta');
     break;
   }
@@ -217,7 +218,7 @@ test('classifies a body read failure as a network error and releases the lock', 
       }),
     ),
   );
-  await expect(streamChatEvents('Hello').next()).rejects.toMatchObject({
+  await expect(streamChatEvents(messages).next()).rejects.toMatchObject({
     kind: 'network',
     code: 'NETWORK_ERROR',
     cause,

@@ -15,10 +15,12 @@ The [Runtime Core](./runtime-core.md) consumes validated events and publishes sn
 
 ```ts
 streamChatEvents(
-  prompt: string,
+  messages: readonly ConversationMessage[],
   options?: { signal?: AbortSignal; timeoutMs?: number },
 ): AsyncGenerator<ChatTransportEvent, void, void>
 ```
+
+Each `ConversationMessage` has a `role` of `user` or `assistant` and string `content`. The request body is `{ messages }`. The server validates order and size.
 
 Consume the generator with `for await...of`. It yields `delta` events in arrival order, preserving whitespace, followed on success by one `done` event with the model and nullable token counts. The first valid terminal frame stops processing subsequent frames. A valid SSE `error` throws immediately. On `done`, the transport closes the underlying iterator and releases resources before yielding the completion event. Cancellation or a client deadline that fires while the iterator is closing can take precedence over the pending `done`. EOF before a valid `done` raises `STREAM_INTERRUPTED`.
 

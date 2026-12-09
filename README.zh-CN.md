@@ -43,17 +43,17 @@ pnpm dev:web
 
 ## API
 
-| 接口                    | 行为                                                                |
-| ----------------------- | ------------------------------------------------------------------- |
-| `GET /api/health`       | 服务运行时返回 HTTP 200。此检查不访问 DeepSeek。                    |
-| `POST /api/chat/stream` | 接收仅包含 `{"prompt":"..."}` 的 JSON 请求体，以 SSE 事件传输回复。 |
+| 接口                    | 行为                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /api/health`       | 服务运行时返回 HTTP 200。此检查不访问 DeepSeek。                                              |
+| `POST /api/chat/stream` | 接收对话消息数组，如 `{"messages":[{"role":"user","content":"..."}]}` ，以 SSE 事件传输回复。 |
 
 直接请求 Express 的流式接口：
 
 ```bash
 curl -N --fail-with-body http://127.0.0.1:3000/api/chat/stream \
   -H 'Content-Type: application/json' \
-  --data '{"prompt":"Count from one to five."}'
+  --data '{"messages":[{"role":"user","content":"Count from one to five."}]}'
 ```
 
 成功的流式响应会先发送一个或多个 `delta` 事件，最后发送一个 `done` 事件。事件载荷、错误码、取消和超时行为见[流式协议文档（英文）](./docs/streaming-protocol.md)。

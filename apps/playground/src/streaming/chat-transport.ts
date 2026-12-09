@@ -1,3 +1,4 @@
+import type { ConversationMessage } from '../conversation.js';
 import { ChatTransportError, parseChatEvent, type ChatStreamEvent } from './chat-events.js';
 import { SSEParser } from './sse-parser.js';
 import { streamChat } from './stream-chat.js';
@@ -13,7 +14,7 @@ export type ChatTransportEvent = Exclude<ChatStreamEvent, { event: 'error' }>;
 
 /** 依次交付正文增量和一个完成事件，失败时抛出 ChatTransportError。 */
 export async function* streamChatEvents(
-  prompt: string,
+  messages: readonly ConversationMessage[],
   { signal, timeoutMs = 130_000 }: ChatTransportOptions = {},
 ): AsyncGenerator<ChatTransportEvent, void, void> {
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
@@ -57,7 +58,7 @@ export async function* streamChatEvents(
 
   try {
     controller.signal.throwIfAborted();
-    for await (const text of streamChat(prompt, controller.signal)) {
+    for await (const text of streamChat(messages, controller.signal)) {
       for (const frame of parser.push(text)) {
         controller.signal.throwIfAborted();
         const event = parseChatEvent(frame);

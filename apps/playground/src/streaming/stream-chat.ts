@@ -1,14 +1,15 @@
+import type { ConversationMessage } from '../conversation.js';
 import { ChatTransportError, readChatError } from './chat-events.js';
 
 /** 按接收顺序交付解码后的原始 SSE 文本片段。 */
 export async function* streamChat(
-  prompt: string,
+  messages: readonly ConversationMessage[],
   signal?: AbortSignal,
 ): AsyncGenerator<string, void, void> {
   const response = await fetch('/api/chat/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify({ messages }),
     signal,
   });
 

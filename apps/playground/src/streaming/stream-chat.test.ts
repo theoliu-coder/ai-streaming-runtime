@@ -23,7 +23,7 @@ test('releases the reader without cancellation before yielding the EOF flush', a
       .mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })),
   );
 
-  const chunks = streamChat('Hello');
+  const chunks = streamChat([{ role: 'user', content: 'Hello' }]);
   expect(await chunks.next()).toEqual({ done: false, value: '\uFFFD' });
   expect(body.locked).toBe(false);
   expect(await chunks.next()).toEqual({ done: true, value: undefined });

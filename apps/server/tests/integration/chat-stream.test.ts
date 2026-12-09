@@ -31,11 +31,15 @@ async function withServer(
   }
 }
 
-function post(url: string, prompt = 'Hello', signal = AbortSignal.timeout(requestTimeoutMs)) {
+function post(
+  url: string,
+  body: unknown = { messages: [{ role: 'user', content: 'Hello' }] },
+  signal = AbortSignal.timeout(requestTimeoutMs),
+) {
   return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify(body),
     signal,
   });
 }
@@ -181,7 +185,46 @@ test('keeps the last valid model name when the final upstream chunk has a blank 
   );
 });
 
-test('rejects invalid prompts without calling upstream', async () => {
+test('forwards multi-turn messages in order and preserves original assistant text', async () => {
+  const messages = [
+    { role: 'user', content: '  First question  ' },
+    { role: 'assistant', content: '  First reply\nWith a second line.\n ' },
+    { role: 'user', content: 'Follow-up' },
+  ];
+  let received: unknown;
+  await withServer(
+    (request, response) => {
+      let body = '';
+      request.setEncoding('utf8');
+      request.on('data', (data: string) => {
+        body += data;
+      });
+      request.on('end', () => {
+        received = JSON.parse(body) as unknown;
+        startStream(response);
+        chunk(response, 'Next reply', 'stop');
+        response.end('data: [DONE]\n\n');
+      });
+    },
+    async (url) => {
+      const response = await post(url, { messages });
+      expectSSE(response);
+      expect(readEvents(await response.text()).map(({ event }) => event)).toEqual([
+        'delta',
+        'done',
+      ]);
+      expect(received).toMatchObject({
+        messages: [
+          { role: 'user', content: 'First question' },
+          { role: 'assistant', content: '  First reply\nWith a second line.\n ' },
+          { role: 'user', content: 'Follow-up' },
+        ],
+      });
+    },
+  );
+});
+
+test('rejects invalid messages and oversized bodies without calling upstream', async () => {
   let calls = 0;
   await withServer(
     (_request, response) => {
@@ -189,7 +232,43 @@ test('rejects invalid prompts without calling upstream', async () => {
       response.end();
     },
     async (url) => {
-      await expectJSONError(await post(url, '   '), 400, 'INVALID_REQUEST');
+      const user = { role: 'user', content: 'Hello' };
+      const assistant = { role: 'assistant', content: 'Reply' };
+      const invalidMessages = [
+        'Hello',
+        [],
+        [null],
+        [{ ...user, role: 'system' }],
+        [{ ...user, content: 1 }],
+        [{ ...user, id: 'extra-field' }],
+        [{ ...user, content: '   ' }],
+        [user, { ...assistant, content: '\n\t ' }, user],
+        [assistant, user, assistant],
+        [user, user, user],
+        [user, assistant],
+        [user, ...Array.from({ length: 11 }, () => [assistant, user]).flat()],
+        [{ ...user, content: 'x'.repeat(4001) }],
+        [user, { ...assistant, content: 'x'.repeat(4001) }, user],
+        Array.from({ length: 5 }, (_, index) => ({
+          role: index % 2 === 0 ? 'user' : 'assistant',
+          content: 'x'.repeat(2401),
+        })),
+      ];
+      for (const messages of invalidMessages) {
+        await expectJSONError(await post(url, { messages }), 400, 'INVALID_REQUEST');
+      }
+      await expectJSONError(await post(url, { prompt: 'Hello' }), 400, 'INVALID_REQUEST');
+      await expectJSONError(
+        await post(url, { messages: [user], prompt: 'Hello' }),
+        400,
+        'INVALID_REQUEST',
+      );
+      const messages = [
+        { ...user, content: '界'.repeat(4000) },
+        { ...assistant, content: '界'.repeat(2000) },
+        user,
+      ];
+      await expectJSONError(await post(url, { messages }), 413, 'PAYLOAD_TOO_LARGE');
       expect(calls).toBe(0);
     },
   );
@@ -317,7 +396,7 @@ test('closes the unfinished upstream connection when the client aborts', async (
     async (url) => {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(requestTimeoutMs)]);
       try {
-        const response = await post(url, 'Hello', signal);
+        const response = await post(url, undefined, signal);
         expectSSE(response);
         const reader = response.body!.getReader();
         try {

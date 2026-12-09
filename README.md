@@ -43,17 +43,17 @@ Enter a prompt in the Playground to watch the reply stream in. Stop generation t
 
 ## API
 
-| Endpoint                | Behavior                                                                           |
-| ----------------------- | ---------------------------------------------------------------------------------- |
-| `GET /api/health`       | Returns HTTP 200 when the server is running. This check does not contact DeepSeek. |
-| `POST /api/chat/stream` | Accepts a JSON body containing only `{"prompt":"..."}` and streams SSE events.     |
+| Endpoint                | Behavior                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`       | Returns HTTP 200 when the server is running. This check does not contact DeepSeek.                      |
+| `POST /api/chat/stream` | Accepts a conversation such as `{"messages":[{"role":"user","content":"..."}]}` and streams SSE events. |
 
 To try streaming directly against Express:
 
 ```bash
 curl -N --fail-with-body http://127.0.0.1:3000/api/chat/stream \
   -H 'Content-Type: application/json' \
-  --data '{"prompt":"Count from one to five."}'
+  --data '{"messages":[{"role":"user","content":"Count from one to five."}]}'
 ```
 
 A successful stream emits one or more `delta` events followed by one `done` event. See the [streaming protocol](./docs/streaming-protocol.md) for event payloads, error codes, cancellation, and timeouts.
