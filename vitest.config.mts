@@ -7,6 +7,7 @@ export default defineConfig({
       'apps/server/**/*.test.ts',
       'apps/playground/src/streaming/**/*.test.ts',
       'apps/playground/src/runtime/**/*.test.ts',
+      'apps/playground/src/session/**/*.test.ts',
     ],
   },
 });
