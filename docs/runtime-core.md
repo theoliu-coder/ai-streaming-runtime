@@ -53,3 +53,13 @@ Each `createSession(id, transport)` owns one Runtime. A send validates the input
 Session IDs are caller-supplied. Separate instances remain isolated even with the same ID, but their derived IDs can repeat. A Session Manager must enforce unique IDs for the instances it tracks, own their disposal, and invalidate old references or pending work before reusing an ID. A recreated Session starts its sequence over, so avoid reuse wherever consumers retain old snapshots or treat derived IDs as durable keys.
 
 Pre-start input or context errors reject `send()` without committing a turn. Once accepted, the result is reported in the assistant snapshot. Duplicate sends and sends after disposal resolve without starting work. Disposal cancels the active reply without notifying Session subscribers and leaves the final snapshot available through `getState()`.
+
+## Managing multiple sessions
+
+`createSessionManager(transport)` owns a collection of independent sessions. Its `createSession()` registers a blank session and assigns a monotonically increasing ID within that manager. Removed IDs are never reused by that manager. Separate managers may generate the same IDs, so keep session selection and derived message or request keys scoped to their manager.
+
+- `getSession(id)` returns the registered instance or `undefined`. `getSessions()` returns a fresh array of registered instances in creation order.
+- `removeSession(id)` unregisters the session before disposing it. It returns `false` if the ID is absent and `true` on removal.
+- `dispose()` permanently closes the manager, empties the collection, and disposes all owned sessions. It is safe to call repeatedly. Later creation throws, and lookups and removals behave as they do for an empty collection.
+
+Use the manager to remove a managed session. Calling `session.dispose()` directly stops that instance, but its registration remains until removal or manager disposal. Keep the selected session ID in the application. Selection changes leave background requests running. Read the collection after registration changes and subscribe to individual sessions for their state updates.
