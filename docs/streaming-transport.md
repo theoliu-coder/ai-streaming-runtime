@@ -9,7 +9,7 @@ The Playground sends `POST /api/chat/stream` through the Vite development proxy.
 | `chat-events.ts`    | Parses JSON and validates the shape of `delta`, `done`, and `error` events.                                         |
 | `chat-transport.ts` | Coordinates the request deadline, cancellation, errors, and stream termination.                                     |
 
-The [Runtime Core](./runtime-core.md) consumes validated events and publishes snapshots. The Playground renders those snapshots and delegates Start, Stop, and unmount cleanup to the Runtime.
+The [Runtime Core](./runtime-core.md) consumes validated events and publishes snapshots. The Playground uses [Session Management](./session-management.md) to supply conversations and render message snapshots.
 
 ## Public interface
 
@@ -45,4 +45,4 @@ An upstream timeout reported by the server stays an HTTP or SSE business error. 
 
 ## Limits
 
-The Playground has one active request and keeps no conversation history. Output is plain text and updates on each delta. Automatic retries, session management, render scheduling, and observability are planned. Complex backpressure and connection teardown remain outside the current tests. The SDK consumes upstream `[DONE]` internally, so the client can verify the application's `done` event but cannot independently verify the upstream sentinel.
+The transport does not retain conversation history or retry automatically. Complex backpressure and connection teardown remain outside the current tests. The SDK consumes upstream `[DONE]` internally, so the client can verify the application's `done` event but cannot independently verify the upstream sentinel.

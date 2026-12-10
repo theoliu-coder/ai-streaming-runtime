@@ -4,7 +4,7 @@
 
 这是一个面向前端 AI 应用的 TypeScript Monorepo，目标是构建可复用的流式运行时与可观测性 SDK，帮助开发者以统一的方式消费模型响应、管理请求生命周期、高效更新界面，并定位延迟和异常。
 
-**当前状态。** Vue Playground 通过 Express SSE 接口接收 DeepSeek 的单轮流式回复，支持增量展示、停止生成，以及完成后显示模型和 Token 用量。仓库内的 Runtime 已接入 Playground，每次管理一个任务。SDK 打包仍在规划中。
+**当前状态。** Stage 4 已在 Vue Playground 实现多轮对话和独立的内存会话。回复通过 Express SSE 接口流式展示，完成后显示模型与 Token 用量。切换会话时，后台任务可以继续生成。
 
 ## 快速开始
 
@@ -64,11 +64,16 @@ curl -N --fail-with-body http://127.0.0.1:3000/api/chat/stream \
 | ----------------- | --------------------------------------------- |
 | `apps/server`     | Express API、DeepSeek 集成和后端测试。        |
 | `apps/playground` | 基于 Vue 3、Vite 和 Element Plus 的开发界面。 |
-| `docs`            | 流式协议、客户端传输和 Runtime 文档。         |
+| `docs`            | 协议、传输、Runtime 和 Session 文档。         |
 
-DeepSeek 将响应流发送给 Express，Express 通过 Vite 开发代理向浏览器转发 SSE。在 `apps/playground/src/streaming` 中，`stream-chat.ts` 负责请求和字节解码，`sse-parser.ts` 组装事件帧，`chat-events.ts` 校验载荷。`chat-transport.ts` 管理请求和流的终止。
+每个 Session 独占一个 Runtime 管理活跃请求。客户端传输层校验 SSE 并交付类型化事件。
 
-`apps/playground/src/runtime` 中的框架无关 Runtime 消费经类型校验的传输事件并发布状态快照，由 `App.vue` 渲染。详见[客户端传输文档（英文）](./docs/streaming-transport.md)和 [Runtime Core 文档（英文）](./docs/runtime-core.md)。
+```text
+Playground → Session Manager → Session → Runtime → 客户端传输层
+客户端传输层 → Vite 开发代理 → Express → DeepSeek
+```
+
+详见 [Session Management（英文）](./docs/session-management.md)、[Runtime Core（英文）](./docs/runtime-core.md)和[客户端传输文档（英文）](./docs/streaming-transport.md)。
 
 ## 开发与测试
 
@@ -80,11 +85,11 @@ pnpm test         # 运行自动化测试套件
 pnpm test:server  # 运行服务端测试
 ```
 
-自动化测试覆盖 SSE 编码与解析、流式 API、客户端传输生命周期，以及 Runtime 的状态、订阅和请求隔离。HTTP 集成测试使用本地模拟上游，需要绑定本机临时端口的权限，无需真实 DeepSeek API Key。
+自动化测试覆盖 SSE 编码与解析、流式 API、客户端传输生命周期，以及 Runtime 和 Session 的生命周期。HTTP 集成测试使用本地模拟上游，需要绑定本机临时端口的权限，无需真实 DeepSeek API Key。
 
 ## 后续计划
 
-- **下一步。** 在单任务 Runtime 的基础上实现会话与请求管理。
+- **下一步（Stage 5）。** 在框架无关的核心之上构建可复用的 Vue 集成。
 - **性能。** 为高频增量输出批量更新并调度界面渲染。
 - **可观测性。** 采集首字节时间（TTFB）、首 Token 时间（TTFT）及请求生命周期指标，并通过追踪定位延迟和异常。
 
